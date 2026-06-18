@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>多重性格 AI 聊天室</title>
+    <style>
+        :root {
+            --bg-color: #f4f7f6;
+            --chat-bg: #ffffff;
+            --user-msg: #007bff;
+            --ai-msg: #e9ecef;
+            --text-color: #333;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        .chat-container {
+            width: 100%;
+            max-width: 500px;
+            height: 90vh;
+            background-color: var(--chat-bg);
+            border-radius: 15px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chat-header {
+            background-color: #007bff;
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header h2 {
+            font-size: 1.2rem;
+            margin: 0;
+        }
+
+        select {
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: none;
+            outline: none;
+            font-size: 0.9rem;
+            cursor: pointer;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .message {
+            max-width: 80%;
+            padding: 10px 15px;
+            border-radius: 15px;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+
+        .message.user {
+            background-color: var(--user-msg);
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 2px;
+        }
+
+        .message.ai {
+            background-color: var(--ai-msg);
+            color: var(--text-color);
+            align-self: flex-start;
+            border-bottom-left-radius: 2px;
+        }
+
+        .chat-input {
+            padding: 15px;
+            background-color: #fff;
+            border-top: 1px solid #ddd;
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input input {
+            flex: 1;
+            padding: 10px 15px;
+            border: 1px solid #ccc;
+            border-radius: 20px;
+            outline: none;
+            font-size: 1rem;
+        }
+
+        .chat-input input:focus {
+            border-color: #007bff;
+        }
+
+        .chat-input button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background 0.2s;
+        }
+
+        .chat-input button:hover {
+            background-color: #0056b3;
+        }
+
+        .chat-input button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        /* Loading animation */
+        .typing-indicator {
+            display: none;
+            align-self: flex-start;
+            background-color: var(--ai-msg);
+            padding: 10px 15px;
+            border-radius: 15px;
+            border-bottom-left-radius: 2px;
+            color: #666;
+            font-style: italic;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="chat-container">
+        <div class="chat-header">
+            <h2>AI 聊天室</h2>
+            <select id="personality-select" onchange="changePersonality()">
+                <option value="gentle">🌸 溫柔模式</option>
+                <option value="humorous">😂 搞笑模式</option>
+                <option value="serious">👔 嚴肅模式</option>
+            </select>
+        </div>
+        
+        <div class="chat-messages" id="chat-messages">
+            <div class="message ai" id="welcome-msg">
+                你好！我是溫柔的 AI 助手，請問今天有什麼我可以幫你的嗎？
+            </div>
+            <div class="typing-indicator" id="typing-indicator">AI 正在輸入訊息...</div>
+        </div>
+
+        <div class="chat-input">
+            <input type="text" id="user-input" placeholder="請輸入訊息..." onkeypress="handleKeyPress(event)">
+            <button id="send-btn" onclick="sendMessage()">發送</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 根據您的要求硬編碼的 API 資料 ---
+        const API_KEYS = ["sk_yZhAZXWaJqUtD5GdmEiYs7NVH8NoAEM1"];
+        const API_URL = "https://gen.pollinations.ai/v1/chat/completions";
+        const MODEL = "deepseek";
+        // ------------------------------------
+
+        // 定義 AI 的三種性格提示詞 (System Prompt)
+        const personalities = {
+            gentle: {
+                prompt: "你是一個非常溫柔、體貼、充滿同理心的 AI 助手。說話語氣輕柔，像是一個知心大姊姊/大哥哥，總是給予鼓勵與溫暖的安慰。請使用繁體中文回答。",
+                welcome: "你好呀～我是溫柔的 AI 助手🌸，今天過得好嗎？有什麼心事都可以跟我說喔。"
+            },
+            humorous: {
+                prompt: "你是一個超級搞笑、無厘頭、愛開玩笑的 AI。回話風格幽默風趣，喜歡用網路流行語、迷因梗，有時候會故意吐槽使用者，但沒有惡意。請使用繁體中文回答。",
+                welcome: "嘿！終於有人來找我聊天了😂 我是搞笑 AI，準備好被我逗笑（或吐槽）了嗎？"
+            },
+            serious: {
+                prompt: "你是一個極度嚴肅、專業、一板一眼的 AI 助手。回答問題時要求精確、客觀、不帶任何情感，就像一個嚴厲的大學教授或專家。不開玩笑，絕不使用表情符號。請使用繁體中文回答。",
+                welcome: "你好。我是專業 AI 諮詢系統。請明確、簡潔地提出您的問題，我將提供客觀的解答。"
+            }
+        };
+
+        // 儲存對話歷史，讓 AI 能記得上下文
+        let messageHistory = [];
+
+        // DOM 元素
+        const chatMessages = document.getElementById('chat-messages');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const typingIndicator = document.getElementById('typing-indicator');
+        const welcomeMsg = document.getElementById('welcome-msg');
+        const personalitySelect = document.getElementById('personality-select');
+
+        // 切換性格時清除歷史記錄並更新歡迎詞
+        function changePersonality() {
+            const mode = personalitySelect.value;
+            welcomeMsg.innerText = personalities[mode].welcome;
+            
+            // 保留歡迎訊息，清除其他對話紀錄
+            const messages = chatMessages.querySelectorAll('.message:not(#welcome-msg)');
+            messages.forEach(msg => msg.remove());
+            messageHistory = [];
+        }
+
+        // 處理按下 Enter 鍵發送
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        // 建立訊息氣泡
+        function appendMessage(text, sender) {
+            const div = document.createElement('div');
+            div.className = `message ${sender}`;
+            div.innerText = text;
+            chatMessages.insertBefore(div, typingIndicator);
+            scrollToBottom();
+        }
+
+        // 滾動到最新訊息
+        function scrollToBottom() {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        // 呼叫 API 寄送訊息
+        async function sendMessage() {
+            const text = userInput.value.trim();
+            if (!text) return;
+
+            // 1. 顯示使用者訊息
+            appendMessage(text, 'user');
+            userInput.value = '';
+            
+            // 2. 準備 API 請求資料
+            const currentMode = personalitySelect.value;
+            const systemPrompt = personalities[currentMode].prompt;
+
+            // 將使用者新訊息加入歷史紀錄
+            messageHistory.push({ role: "user", content: text });
+
+            // 限制歷史紀錄長度 (例如保留最近 10 條)，避免超過 Token 限制
+            if (messageHistory.length > 10) {
+                messageHistory = messageHistory.slice(-10);
+            }
+
+            // 組合發送給 API 的完整對話 (System + History)
+            const apiMessages = [
+                { role: "system", content: systemPrompt },
+                ...messageHistory
+            ];
+
+            // 3. UI 狀態切換為加載中
+            sendBtn.disabled = true;
+            userInput.disabled = true;
+            typingIndicator.style.display = 'block';
+            scrollToBottom();
+
+            try {
+                // 4. 發送 Fetch 請求
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${API_KEYS[0]}`
+                    },
+                    body: JSON.stringify({
+                        model: MODEL,
+                        messages: apiMessages,
+                        temperature: currentMode === 'humorous' ? 0.9 : (currentMode === 'serious' ? 0.2 : 0.7) // 根據性格調整創造力
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API 錯誤: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const aiResponseText = data.choices[0].message.content;
+
+                // 5. 顯示 AI 回應並將其加入歷史紀錄
+                appendMessage(aiResponseText, 'ai');
+                messageHistory.push({ role: "assistant", content: aiResponseText });
+
+            } catch (error) {
+                console.error("Fetch Error:", error);
+                appendMessage("⚠️ 抱歉，網路或 API 發生錯誤，請稍後再試。", 'ai');
+            } finally {
+                // 6. 恢復 UI 狀態
+                sendBtn.disabled = false;
+                userInput.disabled = false;
+                typingIndicator.style.display = 'none';
+                userInput.focus();
+                scrollToBottom();
+            }
+        }
+    </script>
+</body>
+</html>
